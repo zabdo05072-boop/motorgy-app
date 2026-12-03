@@ -117,10 +117,10 @@ jobs:
               gradle_content = """apply plugin: "com.android.library"
           android {
               namespace "com.getcapacitor.community.admob"
-              compileSdk 35
+              compileSdk 37
               defaultConfig {
                   minSdk 23
-                  targetSdk 35
+                  targetSdk 37
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
