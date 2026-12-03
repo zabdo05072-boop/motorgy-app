@@ -70,12 +70,50 @@ jobs:
           npx cap add android || true
           npx cap sync android
 
-      - name: Patch AdMob plugin for Gradle 9
+      - name: Fix AdMob plugin for Gradle 9
         run: |
           ADMOB_GRADLE="node_modules/@capacitor-community/admob/android/build.gradle"
           if [ -f "$ADMOB_GRADLE" ]; then
-            sed -i "/apply plugin: 'kotlin-android'/d" "$ADMOB_GRADLE"
-            sed -i "s/android {/android {\n    compileSdk 35/" "$ADMOB_GRADLE"
+            cat << 'EOF' > "$ADMOB_GRADLE"
+            ext {
+                junitVersion = project.hasProperty('junitVersion') ? rootProject.ext.junitVersion : '4.13.2'
+                androidxAppCompatVersion = project.hasProperty('androidxAppCompatVersion') ? rootProject.ext.androidxAppCompatVersion : '1.7.0'
+                androidxJunitVersion = project.hasProperty('androidxJunitVersion') ? rootProject.ext.androidxJunitVersion : '1.2.1'
+                androidxEspressoCoreVersion = project.hasProperty('androidxEspressoCoreVersion') ? rootProject.ext.androidxEspressoCoreVersion : '3.6.1'
+            }
+            apply plugin: 'com.android.library'
+            android {
+                namespace "com.getcapacitor.community.admob"
+                compileSdk 35
+                defaultConfig {
+                    minSdk 23
+                    targetSdk 35
+                    versionCode 1
+                    versionName "1.0"
+                }
+                buildTypes {
+                    release {
+                        minifyEnabled false
+                    }
+                }
+                compileOptions {
+                    sourceCompatibility JavaVersion.VERSION_17
+                    targetCompatibility JavaVersion.VERSION_17
+                }
+            }
+            repositories {
+                google()
+                mavenCentral()
+            }
+            dependencies {
+                implementation fileTree(dir: 'libs', include: ['*.jar'])
+                implementation project(':capacitor-android')
+                implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+                implementation 'com.google.android.gms:play-services-ads:23.6.0'
+                implementation 'com.google.android.ump:user-messaging-platform:3.1.0'
+                implementation 'androidx.core:core-ktx:1.15.0'
+            }
+            EOF
           fi
 
       - name: Build Debug APK
