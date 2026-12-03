@@ -50,6 +50,14 @@ jobs:
           npx cap add android || true
           npx cap sync android
 
+      - name: Patch AdMob plugin for Gradle 9
+        run: |
+          ADMOB_GRADLE="node_modules/@capacitor-community/admob/android/build.gradle"
+          if [ -f "$ADMOB_GRADLE" ]; then
+            sed -i "/apply plugin: 'kotlin-android'/d" "$ADMOB_GRADLE"
+            sed -i "s/android {/android {\n    compileSdk 35/" "$ADMOB_GRADLE"
+          fi
+
       - name: Build Debug APK
         run: |
           cd android
