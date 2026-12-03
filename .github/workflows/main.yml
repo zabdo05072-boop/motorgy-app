@@ -24,6 +24,9 @@ jobs:
               rm -rf Motorgy-Full-Project
             fi
           fi
+          if [ ! -f "firebase-applet-config.json" ]; then
+            echo '{"apiKey":"dummy-key","authDomain":"motorgy.firebaseapp.com","projectId":"motorgy-app","storageBucket":"motorgy.appspot.com","messagingSenderId":"123456789","appId":"1:123456789:web:abcdef"}' > firebase-applet-config.json
+          fi
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
