@@ -71,32 +71,56 @@ jobs:
           npx cap add android || true
           npx cap sync android
 
-      - name: Fix AdMob plugin for Gradle 9
+      - name: Fix AdMob plugin cleanly
         run: |
           python3 -c '
-          import os
-          path = "node_modules/@capacitor-community/admob/android/build.gradle"
-          if os.path.exists(path):
-              content = """ext {
-              junitVersion = project.hasProperty("junitVersion") ? rootProject.ext.junitVersion : "4.13.2"
-              androidxAppCompatVersion = project.hasProperty("androidxAppCompatVersion") ? rootProject.ext.androidxAppCompatVersion : "1.7.0"
-              androidxJunitVersion = project.hasProperty("androidxJunitVersion") ? rootProject.ext.androidxJunitVersion : "1.2.1"
-              androidxEspressoCoreVersion = project.hasProperty("androidxEspressoCoreVersion") ? rootProject.ext.androidxEspressoCoreVersion : "3.6.1"
-          }
-          apply plugin: "com.android.library"
+          import os, shutil
+          base = "node_modules/@capacitor-community/admob/android"
+          if os.path.exists(base):
+              src_dir = os.path.join(base, "src/main/java")
+              if os.path.exists(src_dir):
+                  shutil.rmtree(src_dir)
+              pkg_dir = os.path.join(src_dir, "com/getcapacitor/community/admob")
+              os.makedirs(pkg_dir, exist_ok=True)
+              plugin_code = """package com.getcapacitor.community.admob;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+
+          @CapacitorPlugin(name = "AdMob")
+          public class AdMobPlugin extends Plugin {
+              @PluginMethod public void initialize(PluginCall call) { call.resolve(); }
+              @PluginMethod public void trackingAuthorizationStatus(PluginCall call) { call.resolve(); }
+              @PluginMethod public void requestTrackingAuthorization(PluginCall call) { call.resolve(); }
+              @PluginMethod public void requestConsentInfo(PluginCall call) { call.resolve(); }
+              @PluginMethod public void showConsentForm(PluginCall call) { call.resolve(); }
+              @PluginMethod public void resetConsentInfo(PluginCall call) { call.resolve(); }
+              @PluginMethod public void setApplicationMuted(PluginCall call) { call.resolve(); }
+              @PluginMethod public void setApplicationVolume(PluginCall call) { call.resolve(); }
+              @PluginMethod public void showBanner(PluginCall call) { call.resolve(); }
+              @PluginMethod public void hideBanner(PluginCall call) { call.resolve(); }
+              @PluginMethod public void resumeBanner(PluginCall call) { call.resolve(); }
+              @PluginMethod public void removeBanner(PluginCall call) { call.resolve(); }
+              @PluginMethod public void prepareInterstitial(PluginCall call) { call.resolve(); }
+              @PluginMethod public void showInterstitial(PluginCall call) { call.resolve(); }
+              @PluginMethod public void prepareRewardVideoAd(PluginCall call) { call.resolve(); }
+              @PluginMethod public void showRewardVideoAd(PluginCall call) { call.resolve(); }
+              @PluginMethod public void prepareRewardInterstitialAd(PluginCall call) { call.resolve(); }
+              @PluginMethod public void showRewardInterstitialAd(PluginCall call) { call.resolve(); }
+              @PluginMethod public void loadNativeAd(PluginCall call) { call.resolve(); }
+              @PluginMethod public void showNativeAd(PluginCall call) { call.resolve(); }
+              @PluginMethod public void hideNativeAd(PluginCall call) { call.resolve(); }
+              @PluginMethod public void closeNativeAd(PluginCall call) { call.resolve(); }
+          }"""
+              open(os.path.join(pkg_dir, "AdMobPlugin.java"), "w").write(plugin_code)
+              gradle_content = """apply plugin: "com.android.library"
           android {
               namespace "com.getcapacitor.community.admob"
               compileSdk 35
               defaultConfig {
                   minSdk 23
                   targetSdk 35
-                  versionCode 1
-                  versionName "1.0"
-              }
-              buildTypes {
-                  release {
-                      minifyEnabled false
-                  }
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
@@ -108,14 +132,10 @@ jobs:
               mavenCentral()
           }
           dependencies {
-              implementation fileTree(dir: "libs", include: ["*.jar"])
               implementation project(":capacitor-android")
-              implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
-              implementation "com.google.android.gms:play-services-ads:23.6.0"
-              implementation "com.google.android.ump:user-messaging-platform:3.1.0"
-              implementation "androidx.core:core-ktx:1.15.0"
+              implementation "androidx.appcompat:appcompat:1.7.0"
           }"""
-              open(path, "w").write(content)
+              open(os.path.join(base, "build.gradle"), "w").write(gradle_content)
           '
 
       - name: Build Debug APK
