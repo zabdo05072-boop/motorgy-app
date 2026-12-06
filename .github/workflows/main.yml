@@ -71,17 +71,23 @@ jobs:
           npx cap add android || true
           npx cap sync android
 
-      - name: Fix AdMob plugin cleanly
+      - name: Fix AdMob plugin cleanly for Gradle 9
         run: |
           python3 -c '
-          import os, glob
+          import os, re
           for root, _, files in os.walk("node_modules"):
               for f in files:
                   if f == "build.gradle":
                       p = os.path.join(root, f)
                       txt = open(p).read()
                       if "proguard-android.txt" in txt:
-                          open(p, "w").write(txt.replace("proguard-android.txt", "proguard-android-optimize.txt"))
+                          txt = txt.replace("proguard-android.txt", "proguard-android-optimize.txt")
+                      if "capacitor-community/admob" in p.replace("\\", "/"):
+                          txt = re.sub(r"apply plugin:\s*[\x27\"]kotlin-android[\x27\"]", "", txt)
+                          txt = re.sub(r"id\s*[\x27\"]kotlin-android[\x27\"]", "", txt)
+                          if "compileSdk" not in txt:
+                              txt = txt.replace("android {", "android {\n    compileSdk 35")
+                      open(p, "w").write(txt)
           '
 
       - name: Generate Release Keystore
