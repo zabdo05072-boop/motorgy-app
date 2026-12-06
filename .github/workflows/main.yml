@@ -85,6 +85,7 @@ jobs:
                       if "capacitor-community/admob" in p.replace("\\", "/"):
                           txt = re.sub(r"apply plugin:\s*[\x27\"]kotlin-android[\x27\"]", "", txt)
                           txt = re.sub(r"id\s*[\x27\"]kotlin-android[\x27\"]", "", txt)
+                          txt = re.sub(r"kotlinOptions\s*\{[^}]*\}", "", txt)
                           if "compileSdk" not in txt:
                               txt = txt.replace("android {", "android {\n    compileSdk 35")
                       open(p, "w").write(txt)
