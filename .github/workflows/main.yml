@@ -93,13 +93,13 @@ jobs:
 
       - name: Generate Release Keystore
         run: |
-          keytool -genkey -v -keystore android/app/release-key.keystore -alias motorgy-key -keyalg RSA -keysize 2048 -validity 10000 -storepass 123456 -keypass 123456 -dname "CN=Motorgy, OU=Dev, O=Motorgy, L=Sohar, ST=Batinah, C=OM"
+          keytool -genkey -v -keystore "$GITHUB_WORKSPACE/android/app/release-key.keystore" -alias motorgy-key -keyalg RSA -keysize 2048 -validity 10000 -storepass 123456 -keypass 123456 -dname "CN=Motorgy, OU=Dev, O=Motorgy, L=Sohar, ST=Batinah, C=OM"
 
       - name: Build Signed AAB
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew bundleRelease -Pandroid.injected.signing.store.file=release-key.keystore -Pandroid.injected.signing.store.password=123456 -Pandroid.injected.signing.key.alias=motorgy-key -Pandroid.injected.signing.key.password=123456
+          ./gradlew bundleRelease -Pandroid.injected.signing.store.file="$GITHUB_WORKSPACE/android/app/release-key.keystore" -Pandroid.injected.signing.store.password=123456 -Pandroid.injected.signing.key.alias=motorgy-key -Pandroid.injected.signing.key.password=123456
 
       - name: Upload AAB Artifact
         uses: actions/upload-artifact@v4
