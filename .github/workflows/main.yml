@@ -1,4 +1,4 @@
-name: Build Motorgy APK
+name: Build Motorgy AAB
 
 on:
   push:
@@ -25,7 +25,7 @@ jobs:
             fi
           fi
           if [ ! -f "firebase-applet-config.json" ]; then
-            echo '{"apiKey":"dummy-key","authDomain":"motorgy.firebaseapp.com","projectId":"motorgy-app","storageBucket":"motorgy.appspot.com","messagingSenderId":"123456789","appId":"1:123456789:web:abcdef"}' > firebase-applet-config.json
+            echo '{"apiKey":"dummy-key","authDomain":"motorgy.firebaseapp.com","projectId":"motorgy-app","storageBucket":"motorgy-app.appspot.com","messagingSenderId":"123456789","appId":"1:123456789:web:abcdef"}' > firebase-applet-config.json
           fi
 
       - name: Setup Node.js
@@ -74,78 +74,34 @@ jobs:
       - name: Fix AdMob plugin cleanly
         run: |
           python3 -c '
-          import os, shutil
-          base = "node_modules/@capacitor-community/admob/android"
-          if os.path.exists(base):
-              src_dir = os.path.join(base, "src/main/java")
-              if os.path.exists(src_dir):
-                  shutil.rmtree(src_dir)
-              pkg_dir = os.path.join(src_dir, "com/getcapacitor/community/admob")
-              os.makedirs(pkg_dir, exist_ok=True)
-              plugin_code = """package com.getcapacitor.community.admob;
-          import com.getcapacitor.Plugin;
-          import com.getcapacitor.PluginCall;
-          import com.getcapacitor.PluginMethod;
-          import com.getcapacitor.annotation.CapacitorPlugin;
-
-          @CapacitorPlugin(name = "AdMob")
-          public class AdMobPlugin extends Plugin {
-              @PluginMethod public void initialize(PluginCall call) { call.resolve(); }
-              @PluginMethod public void trackingAuthorizationStatus(PluginCall call) { call.resolve(); }
-              @PluginMethod public void requestTrackingAuthorization(PluginCall call) { call.resolve(); }
-              @PluginMethod public void requestConsentInfo(PluginCall call) { call.resolve(); }
-              @PluginMethod public void showConsentForm(PluginCall call) { call.resolve(); }
-              @PluginMethod public void resetConsentInfo(PluginCall call) { call.resolve(); }
-              @PluginMethod public void setApplicationMuted(PluginCall call) { call.resolve(); }
-              @PluginMethod public void setApplicationVolume(PluginCall call) { call.resolve(); }
-              @PluginMethod public void showBanner(PluginCall call) { call.resolve(); }
-              @PluginMethod public void hideBanner(PluginCall call) { call.resolve(); }
-              @PluginMethod public void resumeBanner(PluginCall call) { call.resolve(); }
-              @PluginMethod public void removeBanner(PluginCall call) { call.resolve(); }
-              @PluginMethod public void prepareInterstitial(PluginCall call) { call.resolve(); }
-              @PluginMethod public void showInterstitial(PluginCall call) { call.resolve(); }
-              @PluginMethod public void prepareRewardVideoAd(PluginCall call) { call.resolve(); }
-              @PluginMethod public void showRewardVideoAd(PluginCall call) { call.resolve(); }
-              @PluginMethod public void prepareRewardInterstitialAd(PluginCall call) { call.resolve(); }
-              @PluginMethod public void showRewardInterstitialAd(PluginCall call) { call.resolve(); }
-              @PluginMethod public void loadNativeAd(PluginCall call) { call.resolve(); }
-              @PluginMethod public void showNativeAd(PluginCall call) { call.resolve(); }
-              @PluginMethod public void hideNativeAd(PluginCall call) { call.resolve(); }
-              @PluginMethod public void closeNativeAd(PluginCall call) { call.resolve(); }
-          }"""
-              open(os.path.join(pkg_dir, "AdMobPlugin.java"), "w").write(plugin_code)
-              gradle_content = """apply plugin: "com.android.library"
-          android {
-              namespace "com.getcapacitor.community.admob"
-              compileSdk 37
-              defaultConfig {
-                  minSdk 23
-                  targetSdk 37
-              }
-              compileOptions {
-                  sourceCompatibility JavaVersion.VERSION_17
-                  targetCompatibility JavaVersion.VERSION_17
-              }
-          }
-          repositories {
-              google()
-              mavenCentral()
-          }
-          dependencies {
-              implementation project(":capacitor-android")
-              implementation "androidx.appcompat:appcompat:1.7.0"
-          }"""
-              open(os.path.join(base, "build.gradle"), "w").write(gradle_content)
+          import os, glob
+          for root, _, files in os.walk("node_modules"):
+              for f in files:
+                  if f == "build.gradle":
+                      p = os.path.join(root, f)
+                      txt = open(p).read()
+                      if "proguard-android.txt" in txt:
+                          open(p, "w").write(txt.replace("proguard-android.txt", "proguard-android-optimize.txt"))
           '
 
-      - name: Build Debug APK
+      - name: Generate Release Keystore
+        run: |
+          keytool -genkey -v -keystore android/app/release-key.keystore -alias motorgy-key -keyalg RSA -keysize 2048 -validity 10000 -storepass 123456 -keypass 123456 -dname "CN=Motorgy, OU=Dev, O=Motorgy, L=Sohar, ST=Batinah, C=OM"
+
+      - name: Build Signed AAB
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew bundleRelease -Pandroid.injected.signing.store.file=release-key.keystore -Pandroid.injected.signing.store.password=123456 -Pandroid.injected.signing.key.alias=motorgy-key -Pandroid.injected.signing.key.password=123456
 
-      - name: Upload APK
+      - name: Upload AAB Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Motorgy-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: Motorgy-AAB
+          path: android/app/build/outputs/bundle/release/app-release.aab
+
+      - name: Upload Keystore Backup
+        uses: actions/upload-artifact@v4
+        with:
+          name: Motorgy-Keystore
+          path: android/app/release-key.keystore
