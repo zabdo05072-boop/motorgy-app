@@ -22,7 +22,6 @@ jobs:
         run: |
           set -euo pipefail
 
-          # 1. If a ZIP archive exists and package.json is not already in repo root, extract it
           if [ ! -f "package.json" ]; then
             ARCHIVE=""
             if [ -f "Motorgy-Full-Project.zip" ]; then
@@ -37,7 +36,6 @@ jobs:
             fi
           fi
 
-          # 2. Auto-detect the directory containing package.json (prefer root ".", then shallowest match)
           if [ -f "./package.json" ]; then
             PKG_FILE="./package.json"
           else
@@ -101,24 +99,14 @@ jobs:
         run: |
           ADMOB_GRADLE="node_modules/@capacitor-community/admob/android/build.gradle"
           if [ -f "$ADMOB_GRADLE" ]; then
-            python3 - <<'PY'
+            python3 -c '
 from pathlib import Path
-import re
-
 p = Path("node_modules/@capacitor-community/admob/android/build.gradle")
 text = p.read_text(encoding="utf-8")
-
 if "compileSdk" not in text:
-    text = re.sub(
-        r"(android\s*\{)",
-        r"\1\n    compileSdk 35\n    defaultConfig {\n        minSdk 23\n        targetSdk 35\n    }",
-        text,
-        count=1
-    )
-
+    text = text.replace("android {", "android {\n    compileSdk 35\n    defaultConfig {\n        minSdk 23\n        targetSdk 35\n    }", 1)
 p.write_text(text, encoding="utf-8")
-print("Updated AdMob build.gradle successfully")
-PY
+'
           fi
 
       - name: Build Release AAB and APK
