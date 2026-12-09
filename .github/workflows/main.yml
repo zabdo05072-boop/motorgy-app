@@ -37,7 +37,7 @@ jobs:
             fi
           fi
 
-          # 2. Auto-detect the directory containing package.json (prefer root ".", then unpacked subfolders like motorgy-app)
+          # 2. Auto-detect the directory containing package.json (prefer root ".", then unpacked subfolders)
           if [ -f "./package.json" ]; then
             PKG_FILE="./package.json"
           else
@@ -57,7 +57,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
 
       - name: Setup Java 21
         uses: actions/setup-java@v4
@@ -104,7 +104,7 @@ jobs:
               const appId = process.env.ADMOB_APP_ID || "ca-app-pub-6506734322323990~0000000000";
               xml = xml.replace(
                 "</application>",
-                `        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${appId}" />\n    </application>`
+                `    <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${appId}" />\n  </application>`
               );
               fs.writeFileSync(manifestPath, xml, "utf8");
             }
@@ -155,8 +155,7 @@ jobs:
         working-directory: ${{ env.PROJECT_DIR }}/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
-          ./gradlew bundleRelease \
+          ./gradlew assembleDebug ./gradlew bundleRelease \
             -Pandroid.injected.signing.store.file="${{ env.KEYSTORE_PATH }}" \
             -Pandroid.injected.signing.store.password="${{ env.KEYSTORE_PASS }}" \
             -Pandroid.injected.signing.key.alias="${{ env.KEY_ALIAS }}" \
