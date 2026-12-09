@@ -155,7 +155,7 @@ jobs:
         working-directory: ${{ env.PROJECT_DIR }}/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug ./gradlew bundleRelease \
+          ./gradlew assembleDebug bundleRelease \
             -Pandroid.injected.signing.store.file="${{ env.KEYSTORE_PATH }}" \
             -Pandroid.injected.signing.store.password="${{ env.KEYSTORE_PASS }}" \
             -Pandroid.injected.signing.key.alias="${{ env.KEY_ALIAS }}" \
