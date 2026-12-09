@@ -65,22 +65,6 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Generate Keystore and Print Base64 (Temporary)
-        env:
-          KEY_PASS: ${{ secrets.NEW_KEYSTORE_PASS }}
-        run: |
-          keytool -genkeypair -v \
-            -keystore motorgy-release.keystore \
-            -alias motorgy-key \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -storepass "$KEY_PASS" \
-            -keypass "$KEY_PASS" \
-            -dname "CN=Electro Droid, OU=Mobile, O=Motorgy, L=Sohar, S=Al Batinah North, C=OM"
-          base64 -w 0 motorgy-release.keystore
-          echo ""
-
       - name: Install dependencies
         working-directory: ${{ env.PROJECT_DIR }}
         run: npm install --legacy-peer-deps
