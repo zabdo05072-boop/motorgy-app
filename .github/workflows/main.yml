@@ -63,13 +63,11 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Install dependencies
+      - name: Install dependencies without AdMob temporarily
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
+          npm uninstall @capacitor-community/admob --no-save --legacy-peer-deps || true
           npm install --legacy-peer-deps
-          if grep -q "@capacitor-community/admob" package.json; then
-            npm install @capacitor-community/admob@latest --legacy-peer-deps || true
-          fi
 
       - name: Typecheck & Lint
         working-directory: ${{ env.PROJECT_DIR }}
@@ -94,27 +92,11 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Fix AdMob plugin Gradle compatibility
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: |
-          ADMOB_GRADLE="node_modules/@capacitor-community/admob/android/build.gradle"
-          if [ -f "$ADMOB_GRADLE" ]; then
-            python3 -c '
-from pathlib import Path
-p = Path("node_modules/@capacitor-community/admob/android/build.gradle")
-text = p.read_text(encoding="utf-8")
-if "compileSdk" not in text:
-    text = text.replace("android {", "android {\n    compileSdk 35\n    defaultConfig {\n        minSdk 23\n        targetSdk 35\n    }", 1)
-p.write_text(text, encoding="utf-8")
-'
-          fi
-
       - name: Build Release AAB and APK
         working-directory: ${{ env.PROJECT_DIR }}/android
         run: |
           chmod +x gradlew
-          ./gradlew --stop
-          ./gradlew clean bundleRelease assembleRelease
+          ./gradlew bundleRelease assembleRelease
 
       - name: Upload AAB and APK Artifacts
         uses: actions/upload-artifact@v4
