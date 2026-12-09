@@ -63,11 +63,35 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Install dependencies without AdMob temporarily
+      - name: Remove AdMob dependency temporarily
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
-          npm uninstall @capacitor-community/admob --no-save --legacy-peer-deps || true
-          npm install --legacy-peer-deps
+          node -e '
+            const fs = require("fs");
+            for (const file of ["package.json", "package-lock.json"]) {
+              if (fs.existsSync(file)) {
+                const data = JSON.parse(fs.readFileSync(file, "utf8"));
+                for (const section of ["dependencies", "devDependencies", "optionalDependencies"]) {
+                  if (data[section] && data[section]["@capacitor-community/admob"]) {
+                    delete data[section]["@capacitor-community/admob"];
+                  }
+                }
+                if (data.packages) {
+                  for (const key of Object.keys(data.packages)) {
+                    if (key.endsWith("@capacitor-community/admob")) {
+                      delete data.packages[key];
+                    }
+                  }
+                }
+                fs.writeFileSync(file, JSON.stringify(data, null, 2) + "\n");
+              }
+            }
+          '
+          rm -rf node_modules/@capacitor-community/admob
+
+      - name: Install dependencies
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: npm install --legacy-peer-deps
 
       - name: Typecheck & Lint
         working-directory: ${{ env.PROJECT_DIR }}
@@ -90,6 +114,7 @@ jobs:
           if [ ! -d "android" ]; then
             npx cap add android
           fi
+          rm -rf android/capacitor-cordova-android-plugins node_modules/@capacitor-community/admob
           npx cap sync android
 
       - name: Build Release AAB and APK
