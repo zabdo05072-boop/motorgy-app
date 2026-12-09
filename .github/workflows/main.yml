@@ -1,37 +1,63 @@
-name: Build Motorgy AAB
+name: Build Motorgy APK & Signed AAB
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
   build:
+    name: build
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Extract ZIP project
+      - name: Extract ZIP & Locate Project Directory (package.json)
+        id: locate_project
+        shell: bash
         run: |
-          if [ -f "Motorgy-Full-Project.zip" ]; then
-            unzip -o Motorgy-Full-Project.zip
-            rm Motorgy-Full-Project.zip
-            if [ -d "Motorgy-Full-Project" ]; then
-              cp -rn Motorgy-Full-Project/* . || true
-              cp -rn Motorgy-Full-Project/.* . 2>/dev/null || true
-              rm -rf Motorgy-Full-Project
+          set -euo pipefail
+
+          # 1. If a ZIP archive exists and package.json is not already in repo root, extract it
+          if [ ! -f "package.json" ]; then
+            ARCHIVE=""
+            if [ -f "Motorgy-Full-Project.zip" ]; then
+              ARCHIVE="Motorgy-Full-Project.zip"
+            else
+              ARCHIVE="$(find . -maxdepth 3 -type f -name '*.zip' ! -name 'Motorgy-Web-Hosting.zip' | head -n 1 || true)"
+            fi
+
+            if [ -n "$ARCHIVE" ]; then
+              echo "Extracting ZIP archive: $ARCHIVE"
+              unzip -oq "$ARCHIVE"
             fi
           fi
-          if [ ! -f "firebase-applet-config.json" ]; then
-            echo '{"apiKey":"dummy-key","authDomain":"motorgy.firebaseapp.com","projectId":"motorgy-app","storageBucket":"motorgy-app.appspot.com","messagingSenderId":"123456789","appId":"1:123456789:web:abcdef"}' > firebase-applet-config.json
+
+          # 2. Auto-detect the directory containing package.json (prefer root ".", then unpacked subfolders like motorgy-app)
+          if [ -f "./package.json" ]; then
+            PKG_FILE="./package.json"
+          else
+            PKG_FILE="$(find . -maxdepth 4 -mindepth 2 -type f -name 'package.json' ! -path '*/node_modules/*' ! -path '*/dist/*' ! -path '*/android/*' | sort | head -n 1 || true)"
           fi
+
+          if [ -z "$PKG_FILE" ]; then
+            echo "::error::Could not find package.json anywhere in the repository or extracted ZIP. Please upload Motorgy-Full-Project.zip (not Motorgy-Web-Hosting.zip)."
+            find . -maxdepth 3
+            exit 1
+          fi
+
+          RESOLVED_DIR="$(cd "$(dirname "$PKG_FILE")" && pwd)"
+          echo "Detected project directory: $RESOLVED_DIR"
+          echo "PROJECT_DIR=$RESOLVED_DIR" >> "$GITHUB_ENV"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '22'
 
       - name: Setup Java 21
         uses: actions/setup-java@v4
@@ -39,76 +65,116 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Configure Gradle Maven Mirror
-        run: |
-          mkdir -p ~/.gradle
-          python3 -c '
-          content = """allprojects {
-              buildscript {
-                  repositories {
-                      maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
-                      google()
-                      mavenCentral()
-                  }
-              }
-              repositories {
-                  maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
-                  google()
-                  mavenCentral()
-              }
-          }"""
-          open("/home/runner/.gradle/init.gradle", "w").write(content)
-          '
-
       - name: Install dependencies
+        working-directory: ${{ env.PROJECT_DIR }}
         run: npm install --legacy-peer-deps
 
+      - name: Typecheck & Lint
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: npm run lint
+
+      - name: Run Unit Tests
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: npx --yes tsx --test src/utils/*.test.ts src/lib/*.test.ts src/services/*.test.ts
+
       - name: Build web assets
+        working-directory: ${{ env.PROJECT_DIR }}
         run: npm run build
 
+      - name: Accept Android SDK Licenses
+        run: yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+
       - name: Add and sync Android platform
+        working-directory: ${{ env.PROJECT_DIR }}
         run: |
-          npx cap add android || true
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
           npx cap sync android
 
-      - name: Fix AdMob plugin cleanly for Gradle 9
+      - name: Ensure AdMob Application ID in AndroidManifest
+        working-directory: ${{ env.PROJECT_DIR }}
         run: |
-          python3 -c '
-          import os, re
-          for root, _, files in os.walk("node_modules"):
-              for f in files:
-                  if f == "build.gradle":
-                      p = os.path.join(root, f)
-                      txt = open(p).read()
-                      if "proguard-android.txt" in txt:
-                          txt = txt.replace("proguard-android.txt", "proguard-android-optimize.txt")
-                      if "capacitor-community/admob" in p.replace("\\", "/"):
-                          txt = re.sub(r"apply plugin:\s*[\x27\"]kotlin-android[\x27\"]", "", txt)
-                          txt = re.sub(r"id\s*[\x27\"]kotlin-android[\x27\"]", "", txt)
-                          txt = re.sub(r"kotlinOptions\s*\{[^}]*\}", "", txt)
-                          if "compileSdk" not in txt:
-                              txt = txt.replace("android {", "android {\n    compileSdk 35")
-                      open(p, "w").write(txt)
+          node -e '
+            const fs = require("fs");
+            const manifestPath = "android/app/src/main/AndroidManifest.xml";
+            if (!fs.existsSync(manifestPath)) process.exit(0);
+            let xml = fs.readFileSync(manifestPath, "utf8");
+            if (!xml.includes("com.google.android.gms.ads.APPLICATION_ID")) {
+              const appId = process.env.ADMOB_APP_ID || "ca-app-pub-6506734322323990~0000000000";
+              xml = xml.replace(
+                "</application>",
+                `        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${appId}" />\n    </application>`
+              );
+              fs.writeFileSync(manifestPath, xml, "utf8");
+            }
+          '
+
+      - name: Fix AdMob plugin cleanly for Gradle 9
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const gradlePath = "node_modules/@capacitor-community/admob/android/build.gradle";
+            if (!fs.existsSync(gradlePath)) process.exit(0);
+            let txt = fs.readFileSync(gradlePath, "utf8");
+            const capGradle = "android/build.gradle";
+            const capContent = fs.existsSync(capGradle) ? fs.readFileSync(capGradle, "utf8") : "";
+            if (capContent.includes("com.android.tools.build:gradle:9.")) {
+              txt = txt.replace(/^\s*apply plugin:\s*[\x27"]kotlin-android[\x27"]\s*$/gm, "// removed kotlin-android for AGP 9");
+              txt = txt.replace(/\s*kotlinOptions\s*\{[\s\S]*?\}/g, "");
+              fs.writeFileSync(gradlePath, txt, "utf8");
+            }
           '
 
       - name: Generate Release Keystore
+        working-directory: ${{ env.PROJECT_DIR }}
+        shell: bash
         run: |
-          keytool -genkey -v -keystore "$GITHUB_WORKSPACE/android/app/release-key.keystore" -alias motorgy-key -keyalg RSA -keysize 2048 -validity 10000 -storepass 123456 -keypass 123456 -dname "CN=Motorgy, OU=Dev, O=Motorgy, L=Sohar, ST=Batinah, C=OM"
+          set -euo pipefail
+          KEYSTORE_FILE="${{ env.PROJECT_DIR }}/motorgy-release.keystore"
+          if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > "$KEYSTORE_FILE"
+            echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASS=${{ secrets.KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=${{ secrets.KEY_ALIAS }}" >> "$GITHUB_ENV"
+            echo "KEY_PASS=${{ secrets.KEY_PASSWORD }}" >> "$GITHUB_ENV"
+          else
+            KEY_PASS_VAL="motorgyRelease2026!"
+            keytool -genkeypair -v -keystore "$KEYSTORE_FILE" \
+              -alias motorgy -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KEY_PASS_VAL" -keypass "$KEY_PASS_VAL" \
+              -dname "CN=Motorgy, OU=Mobile, O=Motorgy, L=Cairo, ST=Cairo, C=EG"
+            echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASS=$KEY_PASS_VAL" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=motorgy" >> "$GITHUB_ENV"
+            echo "KEY_PASS=$KEY_PASS_VAL" >> "$GITHUB_ENV"
+          fi
 
-      - name: Build Signed AAB
+      - name: Build Signed AAB & Debug APK
+        working-directory: ${{ env.PROJECT_DIR }}/android
         run: |
-          cd android
           chmod +x gradlew
-          ./gradlew bundleRelease -Pandroid.injected.signing.store.file="$GITHUB_WORKSPACE/android/app/release-key.keystore" -Pandroid.injected.signing.store.password=123456 -Pandroid.injected.signing.key.alias=motorgy-key -Pandroid.injected.signing.key.password=123456
+          ./gradlew assembleDebug
+          ./gradlew bundleRelease \
+            -Pandroid.injected.signing.store.file="${{ env.KEYSTORE_PATH }}" \
+            -Pandroid.injected.signing.store.password="${{ env.KEYSTORE_PASS }}" \
+            -Pandroid.injected.signing.key.alias="${{ env.KEY_ALIAS }}" \
+            -Pandroid.injected.signing.key.password="${{ env.KEY_PASS }}"
 
-      - name: Upload AAB Artifact
+      - name: Upload AAB & APK Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Motorgy-AAB
-          path: android/app/build/outputs/bundle/release/app-release.aab
+          name: motorgy-android-artifacts
+          path: |
+            ${{ env.PROJECT_DIR }}/dist/
+            ${{ env.PROJECT_DIR }}/android/app/build/outputs/bundle/release/*.aab
+            ${{ env.PROJECT_DIR }}/android/app/build/outputs/apk/debug/*.apk
 
       - name: Upload Keystore Backup
+        if: always() && env.PROJECT_DIR != '' && hashFiles(format('{0}/motorgy-release.keystore', env.PROJECT_DIR)) != ''
         uses: actions/upload-artifact@v4
         with:
-          name: Motorgy-Keystore
-          path: android/app/release-key.keystore
+          name: motorgy-keystore-backup
+          path: ${{ env.PROJECT_DIR }}/motorgy-release.keystore
+          retention-days: 30
