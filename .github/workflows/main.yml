@@ -28,7 +28,7 @@ jobs:
             if [ -f "Motorgy-Full-Project.zip" ]; then
               ARCHIVE="Motorgy-Full-Project.zip"
             else
-              ARCHIVE="$(find . -maxdepth 3 -type f -name "*.zip" ! -name "Motorgy-Web-Hosting.zip" | head -n 1 || true)"
+              ARCHIVE="$(find . -maxdepth 3 -type f -name "*.zip" -iname "*Motorgy*" | head -n 1 || true)"
             fi
 
             if [ -n "$ARCHIVE" ]; then
@@ -37,15 +37,15 @@ jobs:
             fi
           fi
 
-          # 2. Auto-detect the directory containing package.json (prefer root ".", then unpacked subfolders)
+          # 2. Auto-detect the directory containing package.json (prefer root ".", then shallowest match)
           if [ -f "./package.json" ]; then
             PKG_FILE="./package.json"
           else
-            PKG_FILE="$(find . -maxdepth 4 -maxdepth 2 -type f -name "package.json" ! -path "*/node_modules/*" | head -n 1 || true)"
+            PKG_FILE="$(find . -maxdepth 4 -mindepth 2 -type f -name "package.json" | awk -F/ '{print NF, $0}' | sort -n | head -n 1 | cut -d' ' -f2- || true)"
           fi
 
           if [ -z "$PKG_FILE" ]; then
-            echo "::error::Could not find package.json anywhere in the repository or extracted ZIP. Please upload Motorgy-Full-Project.zip or extract it."
+            echo "::error::Could not find package.json anywhere in the repository or extracted archive."
             find . -maxdepth 3
             exit 1
           fi
@@ -75,14 +75,14 @@ jobs:
 
       - name: Run Unit Tests
         working-directory: ${{ env.PROJECT_DIR }}
-        run: npx --yes tsx --test src/utils/*.test.ts src/lib/*.test.ts src/services/*.test.ts
+        run: npx --yes tsx --test src/utils/*.test.ts src/lib/*.test.ts src/service/*.test.ts
 
       - name: Build web assets
         working-directory: ${{ env.PROJECT_DIR }}
         run: npm run build
 
       - name: Accept Android SDK Licenses
-        run: yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses
+        run: yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
       - name: Add and sync Android platform
         working-directory: ${{ env.PROJECT_DIR }}
@@ -91,3 +91,18 @@ jobs:
             npx cap add android
           fi
           npx cap sync android
+
+      - name: Build Release AAB and APK
+        working-directory: ${{ env.PROJECT_DIR }}/android
+        run: |
+          chmod +x gradlew
+          ./gradlew bundleRelease assembleRelease
+
+      - name: Upload AAB and APK Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: motorgy-build-artifacts
+          if-no-files-found: error
+          path: |
+            **/*.aab
+            **/*.apk
