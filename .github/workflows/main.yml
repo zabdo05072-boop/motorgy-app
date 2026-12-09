@@ -93,11 +93,24 @@ jobs:
         working-directory: ${{ env.PROJECT_DIR }}
         run: npm install --legacy-peer-deps
 
-      - name: Add wildcard AdMob TypeScript stub
+      - name: Add explicit AdMob TypeScript declarations
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           mkdir -p src
-          printf "declare module '@capacitor-community/admob' {\n  const admobMock: any;\n  export = admobMock;\n}\n" > src/admob-stub.d.ts
+          cat << 'EOF' > src/admob-stub.d.ts
+          declare module '@capacitor-community/admob' {
+            export const AdMob: any;
+            export const BannerAdPosition: any;
+            export const BannerAdSize: any;
+            export const AdMobBannerSize: any;
+            export type AdOptions = any;
+            export type BannerAdOptions = any;
+            export type RewardAdOptions = any;
+            export type InterstitialAdOptions = any;
+            const _default: any;
+            export default _default;
+          }
+          EOF
 
       - name: Typecheck & Lint
         working-directory: ${{ env.PROJECT_DIR }}
