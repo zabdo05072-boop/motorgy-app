@@ -52,10 +52,6 @@ jobs:
             fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2));
           '
 
-      - name: Install dependencies
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: npm install --legacy-peer-deps
-
       - name: Generate clean admobService.ts before typecheck
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
@@ -79,12 +75,14 @@ jobs:
             return Promise.resolve();
           }
 
-          export async function prepareAndShowInterstitial(): Promise<void> {
+          export async function prepareAndShowInterstitial(
+            ..._args: unknown[]
+          ): Promise<void> {
             return Promise.resolve();
           }
 
           export async function recordNavigationAndMaybeShowInterstitial(
-            _routeOrAction?: string
+            ..._args: unknown[]
           ): Promise<boolean> {
             return Promise.resolve(false);
           }
@@ -99,9 +97,17 @@ jobs:
           };
           EOF
 
-      - name: Inspect App.tsx around line 608
+      - name: Install dependencies
         working-directory: ${{ env.PROJECT_DIR }}
-        run: nl -ba src/App.tsx | sed -n '600,616p'
+        run: npm install --legacy-peer-deps
+
+      - name: Inspect and debug App.tsx around line 608
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          echo "=== Lines 605-612 of src/App.tsx ==="
+          nl -ba src/App.tsx | sed -n '605,612p'
+          echo "=== AdMob calls in src/App.tsx ==="
+          grep -rn "Interstitial\|Banner\|AdMob" src/App.tsx || true
 
       - name: Typecheck & Lint
         working-directory: ${{ env.PROJECT_DIR }}
