@@ -109,19 +109,20 @@ jobs:
             grep -n "versionCode" "$GRADLE_FILE" || true
           fi
 
-      - name: Build Android AAB and APK
+      - name: Build Android Release AAB & APK
         working-directory: ${{ env.PROJECT_DIR }}/android
         run: |
           chmod +x gradlew
           ./gradlew bundleRelease assembleRelease
 
-      - name: Generate auto upload keystore & sign AAB/APK
+      - name: Auto-generate keystore and sign AAB without secrets
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
-          KEYSTORE_FILE="upload-keystore.jks"
-          STORE_PASS="motorgy123456"
-          KEY_ALIAS="motorgy_upload_key"
+          KEYSTORE_FILE="auto-upload-keystore.jks"
+          STORE_PASS="ElectroDroid@2026"
+          KEY_ALIAS="motorgy_auto_key"
 
+          rm -f "$KEYSTORE_FILE"
           keytool -genkeypair -v \
             -keystore "$KEYSTORE_FILE" \
             -storepass "$STORE_PASS" \
@@ -142,6 +143,9 @@ jobs:
               -keypass "$STORE_PASS" \
               "$AAB_PATH" "$KEY_ALIAS"
             jarsigner -verify -verbose -certs "$AAB_PATH"
+          else
+            echo "Error: AAB file not found!"
+            exit 1
           fi
 
           if [ -n "$APK_PATH" ]; then
