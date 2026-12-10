@@ -19,7 +19,7 @@ jobs:
           ZIP_FILE=$(find . -maxdepth 2 -name "*.zip" | head -n 1)
           if [ -n "$ZIP_FILE" ]; then
             echo "Extracting $ZIP_FILE..."
-            unzip -qo "$ZIP_FILE" -d extracted_project
+            unzip -oq "$ZIP_FILE" -d extracted_project
           fi
           PKG_PATH=$(find . -name "package.json" -not -path "*/node_modules/*" | head -n 1)
           if [ -z "$PKG_PATH" ]; then
@@ -27,19 +27,19 @@ jobs:
             exit 1
           fi
           PROJECT_DIR=$(dirname "$PKG_PATH")
-          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Found project directory at: $PROJECT_DIR"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: "24"
 
       - name: Setup Java 21
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '21'
+          distribution: "temurin"
+          java-version: "21"
 
       - name: Remove AdMob dependency temporarily
         working-directory: ${{ env.PROJECT_DIR }}
@@ -58,8 +58,8 @@ jobs:
           mkdir -p src/services
           cat << 'EOF' > src/services/admobService.ts
           export const ADMOB_CONFIG = {
-            bannerAdUnitId: '',
-            interstitialAdUnitId: '',
+            bannerAdUnitId: "",
+            interstitialAdUnitId: "",
             isTesting: true,
           } as const;
 
@@ -75,77 +75,73 @@ jobs:
             return Promise.resolve();
           }
 
-          export async function prepareAndShowInterstitial(
-            ..._args: unknown[]
-          ): Promise<void> {
+          export async function prepareAndShowInterstitial(): Promise<void> {
             return Promise.resolve();
           }
 
-          export async function recordNavigationAndMaybeShowInterstitial(
-            ..._args: unknown[]
-          ): Promise<boolean> {
-            return Promise.resolve(false);
+          export async function recordNavigationAndMaybeShowInterstitial(): Promise<void> {
+            return Promise.resolve();
           }
-
-          export default {
-            ADMOB_CONFIG,
-            initializeAdMob,
-            showBottomBanner,
-            hideBottomBanner,
-            prepareAndShowInterstitial,
-            recordNavigationAndMaybeShowInterstitial,
-          };
           EOF
 
-      - name: Install dependencies
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: npm install --legacy-peer-deps
-
-      - name: Typecheck & Lint
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: npm run lint
-
-      - name: Build web assets
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: npm run build
-
-      - name: Accept Android SDK Licenses
-        run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
-
-      - name: Add and sync Android platform
+      - name: Install dependencies & TypeScript check
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
+          npm install --legacy-peer-deps
+          npx tsc --noEmit
+
+      - name: Build web app & ensure Android project exists
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          npm run build
           if [ ! -d "android" ]; then
             npx cap add android
+          else
+            npx cap sync android
           fi
-          npx cap sync android
 
-      - name: Setup Keystore & Signing
-        working-directory: ${{ env.PROJECT_DIR }}
+      - name: Build Android Release AAB & APK
+        working-directory: ${{ env.PROJECT_DIR }}/android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew bundleRelease assembleRelease --no-daemon
+
+      - name: Sign Release AAB and APK
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > android/app/release-key.jks
-            cat << EOF > android/key.properties
-          storePassword=$KEYSTORE_PASSWORD
-          keyPassword=$KEY_PASSWORD
-          keyAlias=$KEY_ALIAS
-          storeFile=release-key.jks
-          EOF
+          echo "$KEYSTORE_BASE64" | base64 -d > release.keystore
+
+          AAB_PATH=$(find "${{ env.PROJECT_DIR }}" -name "*-release.aab" | head -n 1)
+          APK_PATH=$(find "${{ env.PROJECT_DIR }}" -name "*-release.apk" | head -n 1)
+
+          if [ -z "$AAB_PATH" ]; then
+            echo "Error: Release AAB not found!"
+            exit 1
           fi
 
-      - name: Build Release AAB and APK
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: |
-          cd android
-          chmod +x gradlew
-          ./gradlew bundleRelease assembleRelease
+          jarsigner -verbose -sigalg SHA256withRSA -digestalg SHA-256 \
+            -keystore release.keystore \
+            -storepass "$KEYSTORE_PASSWORD" \
+            -keypass "$KEY_PASSWORD" \
+            "$AAB_PATH" "$KEY_ALIAS"
+          jarsigner -verify -verbose -certs "$AAB_PATH"
 
-      - name: Upload AAB and APK Artifacts
+          if [ -n "$APK_PATH" ]; then
+            jarsigner -verbose -sigalg SHA256withRSA -digestalg SHA-256 \
+              -keystore release.keystore \
+              -storepass "$KEYSTORE_PASSWORD" \
+              -keypass "$KEY_PASSWORD" \
+              "$APK_PATH" "$KEY_ALIAS"
+            jarsigner -verify -verbose -certs "$APK_PATH"
+          fi
+
+          rm -f release.keystore
+
+      - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: motorgy-android-release
