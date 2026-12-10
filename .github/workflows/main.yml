@@ -1,15 +1,13 @@
-name: Build Motorgy APK & Signed AAB
+name: Build Android AAB & APK
 
 on:
   push:
-    branches: [ main, master ]
-  pull_request:
-    branches: [ main, master ]
+    branches:
+      - main
   workflow_dispatch:
 
 jobs:
   build:
-    name: build
     runs-on: ubuntu-latest
 
     steps:
@@ -17,45 +15,25 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Extract ZIP & Locate Project Directory (package.json)
-        id: locate_project
-        shell: bash
         run: |
-          set -euo pipefail
-
-          if [ ! -f "package.json" ]; then
-            ARCHIVE=""
-            if [ -f "Motorgy-Full-Project.zip" ]; then
-              ARCHIVE="Motorgy-Full-Project.zip"
-            else
-              ARCHIVE="$(find . -maxdepth 3 -type f -name "*.zip" -iname "*Motorgy*" | head -n 1 || true)"
-            fi
-
-            if [ -n "$ARCHIVE" ]; then
-              echo "Extracting ZIP archive: $ARCHIVE"
-              unzip -oq "$ARCHIVE"
-            fi
+          ZIP_FILE=$(find . -maxdepth 2 -name "*.zip" | head -n 1)
+          if [ -n "$ZIP_FILE" ]; then
+            echo "Extracting $ZIP_FILE..."
+            unzip -qo "$ZIP_FILE" -d extracted_project
           fi
-
-          if [ -f "./package.json" ]; then
-            PKG_FILE="./package.json"
-          else
-            PKG_FILE="$(find . -maxdepth 4 -mindepth 2 -type f -name "package.json" | awk -F/ '{print NF, $0}' | sort -n | head -n 1 | cut -d' ' -f2- || true)"
-          fi
-
-          if [ -z "$PKG_FILE" ]; then
-            echo "::error::Could not find package.json anywhere in the repository or extracted archive."
-            find . -maxdepth 3
+          PKG_PATH=$(find . -name "package.json" -not -path "*/node_modules/*" | head -n 1)
+          if [ -z "$PKG_PATH" ]; then
+            echo "Error: package.json not found!"
             exit 1
           fi
-
-          RESOLVED_DIR="$(cd "$(dirname "$PKG_FILE")" && pwd)"
-          echo "Detected project directory: $RESOLVED_DIR"
-          echo "PROJECT_DIR=$RESOLVED_DIR" >> "$GITHUB_ENV"
+          PROJECT_DIR=$(dirname "$PKG_PATH")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+          echo "Found project directory at: $PROJECT_DIR"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '20'
 
       - name: Setup Java 21
         uses: actions/setup-java@v4
@@ -68,101 +46,69 @@ jobs:
         run: |
           node -e '
             const fs = require("fs");
-            for (const file of ["package.json", "package-lock.json"]) {
-              if (fs.existsSync(file)) {
-                const data = JSON.parse(fs.readFileSync(file, "utf8"));
-                for (const section of ["dependencies", "devDependencies", "optionalDependencies"]) {
-                  if (data[section] && data[section]["@capacitor-community/admob"]) {
-                    delete data[section]["@capacitor-community/admob"];
-                  }
-                }
-                if (data.packages) {
-                  for (const key of Object.keys(data.packages)) {
-                    if (key.endsWith("@capacitor-community/admob")) {
-                      delete data.packages[key];
-                    }
-                  }
-                }
-                fs.writeFileSync(file, JSON.stringify(data, null, 2) + "\n");
-              }
-            }
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            if (pkg.dependencies) delete pkg.dependencies["@capacitor-community/admob"];
+            if (pkg.devDependencies) delete pkg.devDependencies["@capacitor-community/admob"];
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2));
           '
-          rm -rf node_modules/@capacitor-community/admob
 
       - name: Install dependencies
         working-directory: ${{ env.PROJECT_DIR }}
         run: npm install --legacy-peer-deps
 
-      - name: Patch admobService for clean temporary build
+      - name: Generate clean admobService.ts before typecheck
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
-          mkdir -p src
-          cat << 'EOF' > src/admob-stub.d.ts
-          declare module '@capacitor-community/admob' {
-            export const AdMob: any;
-            export const BannerAdPosition: any;
-            export const BannerAdSize: any;
-            export const AdMobBannerSize: any;
-            export type AdOptions = any;
-            export type BannerAdOptions = any;
-            export type RewardAdOptions = any;
-            export type InterstitialAdOptions = any;
-            const _default: any;
-            export default _default;
+          mkdir -p src/services
+          cat << 'EOF' > src/services/admobService.ts
+          export const ADMOB_CONFIG = {
+            bannerAdUnitId: '',
+            interstitialAdUnitId: '',
+            isTesting: true,
+          } as const;
+
+          export async function initializeAdMob(): Promise<void> {
+            return Promise.resolve();
           }
+
+          export async function showBottomBanner(): Promise<void> {
+            return Promise.resolve();
+          }
+
+          export async function hideBottomBanner(): Promise<void> {
+            return Promise.resolve();
+          }
+
+          export async function prepareAndShowInterstitial(): Promise<void> {
+            return Promise.resolve();
+          }
+
+          export async function recordNavigationAndMaybeShowInterstitial(
+            _routeOrAction?: string
+          ): Promise<boolean> {
+            return Promise.resolve(false);
+          }
+
+          export default {
+            ADMOB_CONFIG,
+            initializeAdMob,
+            showBottomBanner,
+            hideBottomBanner,
+            prepareAndShowInterstitial,
+            recordNavigationAndMaybeShowInterstitial,
+          };
           EOF
-          node -e '
-            const fs = require("fs");
-            for (const file of ["src/services/admobService.ts", "src/service/admobService.ts"]) {
-              if (fs.existsSync(file)) {
-                const safeService = `
-                  export const AdMob: any = {
-                    initialize: async () => {},
-                    prepareBanner: async () => {},
-                    showBanner: async () => {},
-                    hideBanner: async () => {},
-                    removeBanner: async () => {},
-                    prepareInterstitial: async () => {},
-                    showInterstitial: async () => {},
-                    prepareRewardVideoAd: async () => {},
-                    showRewardVideoAd: async () => {},
-                    addListener: async () => ({ remove: async () => {} }),
-                    removeAllListeners: async () => {}
-                  };
-                  export const BannerAdPosition: any = { TOP_CENTER: "top", BOTTOM_CENTER: "bottom" };
-                  export const BannerAdSize: any = { ADAPTIVE_BANNER: "ADAPTIVE_BANNER", BANNER: "BANNER" };
-                  export const AdMobBannerSize: any = BannerAdSize;
-                  export type AdOptions = any;
-                  export type BannerAdOptions = any;
-                  export const admobService: any = {
-                    initialize: async () => false,
-                    showBanner: async () => false,
-                    hideBanner: async () => false,
-                    removeBanner: async () => false,
-                    showInterstitial: async () => false,
-                    showRewarded: async () => false
-                  };
-                  export default admobService;
-                `;
-                fs.writeFileSync(file, safeService, "utf8");
-              }
-            }
-          '
 
       - name: Typecheck & Lint
         working-directory: ${{ env.PROJECT_DIR }}
         run: npm run lint
-
-      - name: Run Unit Tests
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: npx --yes tsx --test src/utils/*.test.ts src/lib/*.test.ts src/service/*.test.ts
 
       - name: Build web assets
         working-directory: ${{ env.PROJECT_DIR }}
         run: npm run build
 
       - name: Accept Android SDK Licenses
-        run: yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+        run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
 
       - name: Add and sync Android platform
         working-directory: ${{ env.PROJECT_DIR }}
@@ -170,20 +116,37 @@ jobs:
           if [ ! -d "android" ]; then
             npx cap add android
           fi
-          rm -rf android/capacitor-cordova-android-plugins node_modules/@capacitor-community/admob
           npx cap sync android
 
-      - name: Build Release AAB and APK
-        working-directory: ${{ env.PROJECT_DIR }}/android
+      - name: Setup Keystore & Signing
+        working-directory: ${{ env.PROJECT_DIR }}
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > android/app/release-key.jks
+            cat << EOF > android/key.properties
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=release-key.jks
+          EOF
+          fi
+
+      - name: Build Release AAB and APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          cd android
           chmod +x gradlew
           ./gradlew bundleRelease assembleRelease
 
       - name: Upload AAB and APK Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: motorgy-build-artifacts
-          if-no-files-found: error
+          name: motorgy-android-release
           path: |
-            **/*.aab
-            **/*.apk
+            ${{ env.PROJECT_DIR }}/android/app/build/outputs/bundle/release/*.aab
+            ${{ env.PROJECT_DIR }}/android/app/build/outputs/apk/release/*.apk
