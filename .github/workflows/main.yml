@@ -99,6 +99,10 @@ jobs:
           };
           EOF
 
+      - name: Inspect App.tsx around line 608
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: nl -ba src/App.tsx | sed -n '600,616p'
+
       - name: Typecheck & Lint
         working-directory: ${{ env.PROJECT_DIR }}
         run: npm run lint
