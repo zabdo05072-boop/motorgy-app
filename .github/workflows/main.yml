@@ -101,13 +101,14 @@ jobs:
         working-directory: ${{ env.PROJECT_DIR }}
         run: npm install --legacy-peer-deps
 
-      - name: Inspect and debug App.tsx around line 608
+      - name: Print line 608 of App.tsx
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
-          echo "=== Lines 605-612 of src/App.tsx ==="
-          nl -ba src/App.tsx | sed -n '605,612p'
-          echo "=== AdMob calls in src/App.tsx ==="
-          grep -rn "Interstitial\|Banner\|AdMob" src/App.tsx || true
+          LINE_TEXT=$(sed -n '608p' src/App.tsx)
+          echo "LINE_608: $LINE_TEXT"
+          FUNC_NAME=$(echo "$LINE_TEXT" | sed -E 's/.*([A-Za-z0-9_]+)\(.*/\1/')
+          echo "DETECTED_FUNC: $FUNC_NAME"
+          grep -rn -C 2 "$FUNC_NAME" src/ || true
 
       - name: Typecheck & Lint
         working-directory: ${{ env.PROJECT_DIR }}
