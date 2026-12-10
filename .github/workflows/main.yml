@@ -33,7 +33,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
 
       - name: Setup Java 21
         uses: actions/setup-java@v4
@@ -100,15 +100,6 @@ jobs:
       - name: Install dependencies
         working-directory: ${{ env.PROJECT_DIR }}
         run: npm install --legacy-peer-deps
-
-      - name: Print line 608 of App.tsx
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: |
-          LINE_TEXT=$(sed -n '608p' src/App.tsx)
-          echo "LINE_608: $LINE_TEXT"
-          FUNC_NAME=$(echo "$LINE_TEXT" | sed -E 's/.*([A-Za-z0-9_]+)\(.*/\1/')
-          echo "DETECTED_FUNC: $FUNC_NAME"
-          grep -rn -C 2 "$FUNC_NAME" src/ || true
 
       - name: Typecheck & Lint
         working-directory: ${{ env.PROJECT_DIR }}
