@@ -115,27 +115,6 @@ jobs:
           chmod +x gradlew
           ./gradlew bundleRelease assembleRelease
 
-      - name: Auto-generate keystore and sign AAB without secrets
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: |
-          KEYSTORE_FILE="auto-upload-keystore.jks"
-          STORE_PASS="ElectroDroid@2026"
-          KEY_ALIAS="motorgy_auto_key"
-
-          rm -f "$KEYSTORE_FILE"
-          keytool -genkeypair -v \
-            -keystore "$KEYSTORE_FILE" \
-            -storepass "$STORE_PASS" \
-            -keypass "$STORE_PASS" \
-            -alias "$KEY_ALIAS" \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Electro Droid, OU=Mobile, O=Motorgy, L=Sohar, S=Al Batinah, C=OM"
-
-          AAB_PATH=$(find . -path "*/outputs/bundle/release/*.aab" | head -n 1)
-          APK_PATH=$(find . -path "*/outputs/apk/release/*.apk" | head -n 1)
-
           if [ -n "$AAB_PATH" ]; then
             jarsigner -verbose -sigalg SHA256withRSA -digestalg SHA-256 \
               -keystore "$KEYSTORE_FILE" \
