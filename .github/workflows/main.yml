@@ -44,7 +44,6 @@ jobs:
         with:
           node-version: "24"
 
-
       - name: Install Dependencies & TypeScript check
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
@@ -91,7 +90,7 @@ jobs:
         working-directory: ${{ env.PROJECT_DIR }}/android
         env:
           KEYSTORE_FILE: release-key.keystore
-          STORE_PASS: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
@@ -102,7 +101,7 @@ jobs:
             -Pandroid.injected.signing.store.password="${STORE_PASS}" \
             -Pandroid.injected.signing.key.alias="${KEY_ALIAS}" \
             -Pandroid.injected.signing.key.password="${KEY_PASS}" \
-            bundleRelease assembleRelease
+            bundleRelease assembleRelease --max-workers=2
 
       - name: Verify AAB & APK Outputs
         run: |
