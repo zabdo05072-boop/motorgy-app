@@ -75,8 +75,7 @@ jobs:
         run: |
           GRADLE_FILE="android/app/build.gradle"
           if [ -f "$GRADLE_FILE" ]; then
-            CURRENT_CODE=$(grep -oE 'versionCode [0-9]+' "$GRADLE_FILE" | head -n 1 | awk '{print $2}' || echo "1")
-            NEXT_CODE=$((CURRENT_CODE + 1))
+            NEXT_CODE=$((8 + ${{ github.run_number }}))
             sed -i "s/versionCode [0-9]*/versionCode ${NEXT_CODE}/" "$GRADLE_FILE"
             echo "Updated versionCode to ${NEXT_CODE}"
           fi
